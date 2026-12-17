@@ -1,189 +1,154 @@
 #!/bin/sh
-# Copyright 2019-2025 the Deno authors. All rights reserved. MIT license.
-# Copyright 2025 runreal. All rights reserved. MIT license.
-# Adopted from https://github.com/denoland/deno_install
+# Installs the runreal CLI, a single binary, on macOS (Apple silicon) and Linux (x64, arm64).
+#   curl -fsSL https://raw.githubusercontent.com/runreal/cli/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/runreal/cli/main/install.sh | sh -s -- 2.0.0 --yes
+# Copyright 2025-2026 runreal. MIT license.
+set -eu
 
-set -e
+repo_url="${RUNREAL_DOWNLOAD_URL:-https://github.com/runreal/cli/releases}"
+install_dir="${RUNREAL_INSTALL:-$HOME/.runreal}"
+bin_dir="$install_dir/bin"
+version=""
+modify_path=ask
 
-if [ "$OS" = "Windows_NT" ]; then
-	target="win-x64.exe"
-else
-	case $(uname -sm) in
-	"Darwin arm64") target="macos-arm" ;;
-	"Linux x86_64") target="linux-x64" ;;
-	*) target="unknown" ;;
-	esac
-fi
+usage() {
+	cat <<USAGE
+Installs runreal into $bin_dir.
 
-if [ "$target" = "unknown" ]; then
-	echo "Note: runreal is not supported on this platform"
-	exit 0
-fi
+Usage: install.sh [version] [options]
 
-print_help_and_exit() {
-	echo "Setup script for installing runreal
+  version            A release such as 2.0.0 (default: the latest release)
+  -y, --yes          Add runreal to PATH without asking
+  --no-modify-path   Leave PATH alone
+  -h, --help         Print this help
 
-Options:
-  -y, --yes
-    Skip interactive prompts and accept defaults
-  --no-modify-path
-    Don't add runreal to the PATH environment variable
-  -h, --help
-    Print help
-"
-	echo "Note: runreal was not installed"
-	exit 0
+RUNREAL_INSTALL sets the install folder (default: ~/.runreal).
+Node.js 22.12 or newer can install the same CLI with: npm install -g @runreal/cli
+USAGE
 }
 
-get_latest_version() {
-    curl --ssl-revoke-best-effort -s https://api.github.com/repos/runreal/cli/releases/latest | awk -F'"' '/"tag_name":/{print substr($4,1)}'
+fail() {
+	echo "error: $*" >&2
+	exit 1
 }
 
-# Initialize variables
-should_run_shell_setup=false
-no_modify_path=false
-
-# Simple arg parsing - look for help flag, otherwise
-# ignore args starting with '-' and take the first
-# positional arg as the deno version to install
 for arg in "$@"; do
 	case "$arg" in
-	"-h")
-		print_help_and_exit
-		;;
-	"--help")
-		print_help_and_exit
-		;;
-	"-y")
-		should_run_shell_setup=true
-		;;
-	"--yes")
-		should_run_shell_setup=true
-		;;
-	"--no-modify-path")
-		no_modify_path=true
-		;;
-	"-"*) ;;
+	-h | --help) usage; exit 0 ;;
+	-y | --yes) modify_path=yes ;;
+	--no-modify-path) modify_path=no ;;
+	-*) fail "unknown option $arg (see --help)" ;;
 	*)
-		if [ -z "$runreal_version" ]; then
-			runreal_version="$arg"
-		fi
+		[ -z "$version" ] || fail "more than one version given"
+		version="$arg"
 		;;
 	esac
 done
 
-if [ -z "$runreal_version" ]; then
-	runreal_version=$(get_latest_version)
+version="${version#v}"
+case "$version" in
+1 | 1.*)
+	echo "runreal $version is the 1.x CLI. Install it with:" >&2
+	echo "  curl -fsSL https://raw.githubusercontent.com/runreal/cli/1.x/install.sh | sh -s -- v$version" >&2
+	exit 1
+	;;
+esac
+
+case "$(uname -s) $(uname -m)" in
+"Darwin arm64") target=darwin-arm64 ;;
+"Linux x86_64" | "Linux amd64") target=linux-x64 ;;
+"Linux aarch64" | "Linux arm64") target=linux-arm64 ;;
+"Darwin x86_64") fail "there is no runreal binary for Intel Macs; install it with npm: npm install -g @runreal/cli" ;;
+MINGW* | MSYS* | CYGWIN* | Windows_NT*) fail "on Windows, run in PowerShell: irm https://raw.githubusercontent.com/runreal/cli/main/install.ps1 | iex" ;;
+*) fail "there is no runreal binary for $(uname -s) $(uname -m); with Node.js 22.12+, run: npm install -g @runreal/cli" ;;
+esac
+
+archive="runreal-$target.tar.gz"
+if [ -z "$version" ]; then
+	base="$repo_url/latest/download"
+else
+	base="$repo_url/download/v$version"
 fi
 
-echo "Installing runreal-${runreal_version} for ${target}"
-
-runreal_uri="https://github.com/runreal/cli/releases/download/${runreal_version}/runreal-${target}"
-runreal_install="${RUNREAL_INSTALL:-$HOME/.runreal}"
-bin_dir="$runreal_install/bin"
-exe="$bin_dir/runreal"
-
-if [ ! -d "$bin_dir" ]; then
-	mkdir -p "$bin_dir"
+if command -v sha256sum >/dev/null 2>&1; then
+	sha256() { sha256sum "$1" | cut -d' ' -f1; }
+elif command -v shasum >/dev/null 2>&1; then
+	sha256() { shasum -a 256 "$1" | cut -d' ' -f1; }
+else
+	fail "neither sha256sum nor shasum is installed, so the download cannot be checked"
 fi
+command -v curl >/dev/null 2>&1 || fail "curl is not installed"
+command -v tar >/dev/null 2>&1 || fail "tar is not installed"
 
-curl --fail --location --progress-bar --output "$exe" "$runreal_uri"
-chmod +x "$exe"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT INT TERM
 
-echo "runreal was installed successfully to $exe"
+echo "Downloading runreal ${version:-(latest)} for $target"
+curl -fsSL --retry 3 -o "$tmp/SHA256SUMS" "$base/SHA256SUMS" || fail "could not download $base/SHA256SUMS"
+curl -fL --retry 3 --progress-bar -o "$tmp/$archive" "$base/$archive" || fail "could not download $base/$archive"
 
-run_shell_setup() {
-	local rc_files=""
-	local current_shell=""
-	
-	# Try to detect the current shell more reliably
-	if [ -n "$SHELL" ]; then
-		current_shell=$(basename "$SHELL")
-	elif [ -n "$ZSH_VERSION" ]; then
-		current_shell="zsh"
-	elif [ -n "$BASH_VERSION" ]; then
-		current_shell="bash"
-	elif [ -n "$KSH_VERSION" ]; then
-		current_shell="ksh"
-	elif [ -n "$FISH_VERSION" ]; then
-		current_shell="fish"
-	else
-		current_shell="sh"
-	fi
-	
-	# Determine which rc files to modify based on shell
-	case "$current_shell" in
-		zsh)
-			rc_files="$HOME/.zshrc"
-			;;
-		bash)
-			rc_files="$HOME/.bashrc"
-			# Add .bash_profile for login shells on macOS
-			if [ "$(uname -s)" = "Darwin" ]; then
-				rc_files="$rc_files $HOME/.bash_profile"
-			fi
-			;;
-		fish)
-			# Fish has a different way of setting PATH
-			mkdir -p "$HOME/.config/fish/conf.d"
-			echo "set -gx RUNREAL_INSTALL \"$runreal_install\"" > "$HOME/.config/fish/conf.d/runreal.fish"
-			echo "set -gx PATH \$RUNREAL_INSTALL/bin \$PATH" >> "$HOME/.config/fish/conf.d/runreal.fish"
-			echo "Added runreal to PATH in fish configuration"
-			return
-			;;
-		*)
-			# Default to .profile for other shells
-			rc_files="$HOME/.profile"
-			;;
+want="$(awk -v f="$archive" '$2 == f || $2 == "*" f { print $1 }' "$tmp/SHA256SUMS")"
+[ -n "$want" ] || fail "SHA256SUMS has no entry for $archive"
+have="$(sha256 "$tmp/$archive")"
+[ "$want" = "$have" ] || fail "$archive does not match SHA256SUMS (want $want, got $have)"
+
+tar -xzf "$tmp/$archive" -C "$tmp"
+[ -f "$tmp/runreal" ] || fail "$archive does not contain runreal"
+mkdir -p "$bin_dir"
+chmod 755 "$tmp/runreal"
+mv -f "$tmp/runreal" "$bin_dir/.runreal.new"
+mv -f "$bin_dir/.runreal.new" "$bin_dir/runreal"
+
+if ! installed="$(RUNREAL_PATH_CHECK=0 "$bin_dir/runreal" --version --no-json 2>&1)"; then
+	# The Node.js inside needs libatomic on Linux, which slim and CI images often leave out.
+	missing="$(ldd "$bin_dir/runreal" 2>/dev/null | awk '/not found/ { print $1 }' | tr '\n' ' ')"
+	case "$missing" in
+	*libatomic*) fail "runreal is in $bin_dir but needs libatomic. Install it (apt-get install libatomic1 or dnf install libatomic) and run runreal --version" ;;
+	?*) fail "runreal is in $bin_dir but this system lacks: $missing" ;;
+	*) fail "runreal is in $bin_dir but does not run: $installed" ;;
 	esac
-	
-	# Add setup line to each rc file
-	for rc_file in $rc_files; do
-		if [ ! -f "$rc_file" ]; then
-			touch "$rc_file"
-		fi
-		
-		if ! grep -q "$runreal_install/bin" "$rc_file"; then
-			echo "" >> "$rc_file"
-			echo "# runreal setup" >> "$rc_file"
-			echo "export RUNREAL_INSTALL=\"$runreal_install\"" >> "$rc_file"
-			echo "export PATH=\"\$RUNREAL_INSTALL/bin:\$PATH\"" >> "$rc_file"
-			echo "Added runreal to PATH in $rc_file"
-		else
-			echo "runreal already in PATH in $rc_file"
-		fi
-	done
+fi
+echo "Installed runreal $installed to $bin_dir/runreal"
 
-	echo "Restart your shell or run 'source $rc_file' to use runreal"
+on_path() {
+	case ":$PATH:" in *":$bin_dir:"*) return 0 ;; *) return 1 ;; esac
 }
 
-# Add runreal to PATH for non-Windows if needed
-if [ "$OS" != "Windows_NT" ] && [ "$no_modify_path" = false ]; then
-    # If not automatic setup, but interactive is possible, ask user
-    if [ "$should_run_shell_setup" = false ] && [ -t 0 ]; then
-        echo ""
-        echo "Do you want to add runreal to your PATH? [y/N]"
-        read -r answer
-        if [ "$answer" = "y" ] || [ "$answer" = "Y" ]; then
-            should_run_shell_setup=true
-        fi
-    fi
-    
-    if [ "$should_run_shell_setup" = true ]; then
-        run_shell_setup
-    else
-        echo ""
-        echo "To manually add runreal to your path:"
-        echo "  export RUNREAL_INSTALL=\"$runreal_install\""
-        echo "  export PATH=\"\$RUNREAL_INSTALL/bin:\$PATH\""
-        echo ""
-        echo "To do this automatically in the future, run with -y or --yes"
-    fi
+add_to_path() {
+	shell_name="$(basename "${SHELL:-sh}")"
+	case "$shell_name" in
+	fish)
+		mkdir -p "$HOME/.config/fish/conf.d"
+		printf 'fish_add_path "%s"\n' "$bin_dir" >"$HOME/.config/fish/conf.d/runreal.fish"
+		echo "Added $bin_dir to PATH in ~/.config/fish/conf.d/runreal.fish"
+		return
+		;;
+	zsh) rc_files="$HOME/.zshrc" ;;
+	bash) rc_files="$HOME/.bashrc"; [ "$(uname -s)" = Darwin ] && rc_files="$rc_files $HOME/.bash_profile" ;;
+	*) rc_files="$HOME/.profile" ;;
+	esac
+	for rc in $rc_files; do
+		if [ -f "$rc" ] && grep -q "$bin_dir" "$rc"; then
+			continue
+		fi
+		# shellcheck disable=SC2016 # $PATH expands when the shell reads the rc file
+		printf '\n# runreal\nexport PATH="%s:$PATH"\n' "$bin_dir" >>"$rc"
+		echo "Added $bin_dir to PATH in $rc"
+	done
+	echo "Open a new terminal, or run: export PATH=\"$bin_dir:\$PATH\""
+}
+
+if ! on_path; then
+	if [ "$modify_path" = ask ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
+		printf 'Add %s to your PATH? [y/N] ' "$bin_dir" >/dev/tty
+		read -r answer </dev/tty || answer=""
+		case "$answer" in y | Y | yes) modify_path=yes ;; *) modify_path=no ;; esac
+	fi
+	if [ "$modify_path" = yes ]; then
+		add_to_path
+	else
+		echo "Add runreal to your PATH with: export PATH=\"$bin_dir:\$PATH\""
+	fi
 fi
 
-if command -v runreal >/dev/null; then
-	echo "Run 'runreal --help' to get started"
-else
-	echo "Run '$exe --help' to get started"
-fi
-echo
+echo "Run 'runreal setup' to sign in and set up a product."

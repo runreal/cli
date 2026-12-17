@@ -1,171 +1,160 @@
-# runreal cli
+# @runreal/cli
 
-![hero](assets/hero.png)
+![RUNREAL CLI](https://raw.githubusercontent.com/runreal/cli/main/assets/hero.png)
 
-<p align="center">The open-source Unreal Engine toolkit.
-  <br />
-  <a href="https://docs.runreal.dev/cli"><strong>Documentation »</strong></a>
-  <br />
-  <br />
-  <a href="https://runreal.dev">Website</a>
-  ·
-  <a href="https://x.com/runreal_dev">Twitter</a>
-  ·
-  <a href="https://discord.gg/6ZhWVU5W47">Discord</a>
-  <br />
-  <br />
-</p>
+`runreal` is the RUNREAL platform CLI for Managed Horde, Universal UBA,
+RUNREAL Sandboxes, build distribution, and local Unreal Engine projects. It is
+built for both people and coding agents, with automatic JSON output when piped
+or running under an agent, stable exit codes, and built-in command discovery.
 
-- **Unreal Engine**: Configure your engine, build projects, and run UAT/UBT commands.
-- **Buildgraph**: Easily work with BuildGraph.
-- **Project**: Compile, package, and run projects easily.
-- **Workflow**: Execute custom workflows for your Unreal Engine projects.
-- **Asset Management**: Work with Unreal assets using the uasset commands.
-
-## Getting Started
-```sh
-# Build the editor
-runreal project build Editor
-
-# Build your project targets
-runreal project build Client
-
-# List available build targets
-runreal info list-targets
-
-# Run your editor
-runreal run Editor
-
-# Run your game
-runreal run Game
-
-# Package your project
-runreal project pkg Game Win64 Development nopak
-
-# Execute a buildgraph script
-runreal buildgraph run <script.xml>
-
-# Run UAT commands
-runreal uat run BuildCookRun -project=YourProject.uproject
-
-# Run UBT commands
-runreal ubt run -Mode=QueryTargets
-```
+[Website](https://runreal.dev) · [Releases](https://github.com/runreal/cli/releases) · [Changelog](CHANGELOG.md) · [Issues](https://github.com/runreal/cli/issues)
 
 ## Installation
 
-Download the latest release from the [Releases](https://github.com/runreal/cli/releases/latest) page.
+macOS (Apple silicon) and Linux (x64, arm64):
 
-### Install Latest Version
+```sh
+curl -fsSL https://raw.githubusercontent.com/runreal/cli/main/install.sh | sh
+```
 
-**With PowerShell:**
+Windows (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/runreal/cli/refs/heads/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/runreal/cli/main/install.ps1 | iex
 ```
 
-**With Shell:**
+npm (Node.js 22.12 or newer):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/runreal/cli/refs/heads/main/install.sh | sh
+npm install -g @runreal/cli
+# or run without installing
+npx @runreal/cli <command>
 ```
 
-### Install Specific Version
+The standalone installers download a single binary, verify it against the
+release `SHA256SUMS`, and install it to `~/.runreal/bin`. Pass a version to pin
+a release (`sh -s -- 2.0.0`, or `$v = "2.0.0"` before running `install.ps1`),
+set `RUNREAL_INSTALL` to change the install directory, or use npm on Intel Macs
+and Alpine Linux. On slim Linux containers without `libatomic`, install
+`libatomic1` (Debian/Ubuntu) or `libatomic` (Fedora/RHEL).
 
-**With PowerShell:**
+The legacy 1.x CLI (`runreal.config.json`) remains on the
+[`1.x` branch](https://github.com/runreal/cli/tree/1.x).
 
-```powershell
-$v="1.0.0"; irm https://raw.githubusercontent.com/runreal/cli/refs/heads/main/install.ps1 | iex
-```
+## Quick Start
 
-**With Shell:**
+Sign in and run guided setup for a product:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/runreal/cli/refs/heads/main/install.sh | sh -s v1.0.0
+runreal auth login
+runreal setup --tool uba
 ```
 
-## Usage
+For CI and coding agents, export an API token from the dashboard (the CLI stores
+nothing on disk):
+
 ```sh
-runreal --help
-
-Usage:   runreal
-Version: 1.6.0
-
-Description:
-
-  the Unreal Engine runner
-
-Options:
-
-  -h, --help                        - Show this help.
-  -V, --version                     - Show the version number for this program.
-  --session-id       <sessionId>    - Session Id                                 (Default: "01JTVDP0Z1N2ES4703Y44MQTFQ")
-  --log-level        <level>        - Log level                                  (Default: "DEBUG", Values: "DEBUG", "INFO", "ERROR")
-  -c, --config-path  <configPath>   - Path to config file
-  --engine-path      <enginePath>   - Path to engine folder
-  --project-path     <projectPath>  - Path to project folder
-  --build-id         <buildId>      - Overide build ID
-  --build-path       <buildPath>    - Path to save build outputs
-  --build-ts         <buildTs>      - Overide build timestamp
-
-Commands:
-
-  init                               - init
-  debug                              - debug
-  list-targets                       - list-targets
-  engine                             - engine
-  uat           <command> [args...]  - uat
-  ubt           <command> [args...]  - ubt
-  buildgraph                         - buildgraph
-  workflow                           - workflow
-  script        <input>              - script
-  auth          <command> [args...]  - auth
-  uasset                             - uasset
-  project                            - project
-
-Environment variables:
-
-  RUNREAL_ENGINE_PATH   <enginePath>   - Overide path to engine folder
-  RUNREAL_PROJECT_PATH  <projectPath>  - Overide path to project folder
-  RUNREAL_BUILD_ID      <buildId>      - Overide build ID
-  RUNREAL_BUILD_PATH    <buildPath>    - Overide path to build output folder
-  RUNREAL_BUILD_TS      <buildTs>      - Overide build timestamp
+export RUNREAL_API_TOKEN=hrd_...
+runreal auth whoami
 ```
 
-## Building from source
+Common workflows:
 
-`deno` is required. See [deno getting started](https://docs.deno.com/runtime/getting_started/installation/).
+```sh
+# Configure Universal UBA for UnrealBuildTool on this machine
+runreal uba configure
 
-1. Clone the cli
+# Start a cloud Unreal Editor sandbox and connect an MCP client
+runreal sandbox create demo --role editor --wait
+runreal sandbox mcp-config demo > .mcp.json
+runreal sandbox desktop demo
+runreal sandbox delete demo --yes
 
-```bash
-git clone https://github.com/runreal/cli
+# Connect to any Horde server and inspect jobs or launch Horde MCP
+runreal horde auth login https://horde.studio.com --name studio
+runreal horde jobs list --stream-id ue5-main --limit 10
+runreal horde mcp-config studio > .mcp.json
+
+# Build or cook a local Unreal project
+runreal project build
+runreal project cook
+
+# Manage build distribution metadata and transfers
+runreal builds list --project game --channel main
+runreal builds pull game/main ./client
+
+# Machine-readable discovery for coding agents
+runreal commands --json
+runreal agent skill
 ```
 
-2. Install dependencies
+## Commands
 
-```bash
-deno install
+| Command    | Description                                                                   |
+| ---------- | ----------------------------------------------------------------------------- |
+| `auth`     | Sign in (`login`), sign out (`logout`), inspect credentials (`whoami`), profiles |
+| `setup`    | Guided onboarding for Universal UBA, RUNREAL Sandboxes, and Managed Horde     |
+| `horde`    | Managed Horde deployments, any Horde server's REST API, robots, and Horde MCP |
+| `uba`      | Universal UBA status, settings, tokens, usage, workers, and `uba configure`   |
+| `sandbox`  | Create, drive, stream desktop, share links, and attach MCP to RUNREAL Sandboxes |
+| `builds`   | Build distribution projects, channels, pins, retention, shares, and transfers |
+| `project`  | Local Unreal project build, clean, cook, package, run, plugins, and profiles  |
+| `engine`   | Resolve, install, update, register, and run Unreal Engine tools (UBT / UAT)   |
+| `task`     | List and run project tasks defined in `runreal.json`                          |
+| `org`      | Organization members, invitations, and role permissions                       |
+| `tokens`   | List, create, and revoke organization API tokens                              |
+| `robots`   | Manage non-human Horde robot identities and credentials                       |
+| `billing`  | Billing status, credits, and invoices                                         |
+| `api`      | List, inspect JSON Schema, and call API procedures directly                   |
+| `agent`    | Print a `SKILL.md` guide for coding agents (`runreal agent skill`)            |
+| `config`   | View and update user CLI settings                                             |
+| `commands` | Full machine-readable command, flag, and exit code manifest                   |
+| `schema`   | Flags and input/output JSON Schema for a command or procedure                 |
+| `search`   | Search commands by keyword                                                    |
+| `health`   | Check API reachability without signing in                                     |
+| `version`  | Print the CLI version and check `PATH` for colliding `runreal` binaries       |
+
+Run `runreal <command> --help` for full usage and flags, or add `--json` to get
+the command schema. Output defaults to JSON when stdout is not a terminal, in
+CI, or under a coding agent; pass `--no-json` to force human output.
+
+Key environment variables:
+
+- `RUNREAL_API_TOKEN` — API token (`hrd_...`), overrides stored logins
+- `RUNREAL_API_URL` — API origin (default `https://api.runreal.dev`)
+- `RUNREAL_PROFILE` — stored login profile (default `default`)
+- `RUNREAL_OUTPUT` — set to `json` to always print JSON
+- `RUNREAL_HORDE_SERVER` — Horde profile or URL for `horde` commands
+- `RUNREAL_ROBOT_ID`, `RUNREAL_ROBOT_TOKEN` — robot credentials for CI
+- `RUNREAL_PROJECT`, `RUNREAL_ENGINE` — local Unreal project and engine paths
+- `RUNREAL_BUILDS_BIN` — path to `runreal-builds` for `builds push|pull|verify|archive`
+- `RUNREAL_DEBUG` — print stack traces on unexpected errors
+- `RUNREAL_PATH_CHECK` — `0` disables checking `PATH` for another `runreal`
+
+## Development
+
+This repository publishes prebuilt binaries, installers, and release notes for
+`@runreal/cli`. Report bugs or request features in
+[GitHub Issues](https://github.com/runreal/cli/issues).
+
+Helpful commands when integrating with or debugging the CLI:
+
+```sh
+# Inspect every command, flag, environment variable, and exit code
+runreal commands --json
+
+# Check connectivity against a custom or local API server
+RUNREAL_API_URL=http://127.0.0.1:8080 runreal health
+
+# Print full stack traces on unexpected errors
+RUNREAL_DEBUG=1 runreal <command>
+
+# Check which `runreal` binary comes first on PATH
+runreal version --json
 ```
 
-3. Run the cli in dev mode
+See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
-```bash
-deno task dev
-```
+## License
 
-### Compiling to binaries
-
-```bash
-deno task compile-win
-deno task compile-linux
-deno task compile-macos
-```
-
-### Changelog
-See the [CHANGELOG](CHANGELOG.md) for a list of changes.
-
-
-### License
-
-MIT [LICENSE](LICENSE)
+MIT — see [LICENSE](LICENSE).
